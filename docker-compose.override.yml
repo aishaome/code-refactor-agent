@@ -1,0 +1,18 @@
+version: '3.8'
+
+# 开发环境覆盖配置
+# 使用方法：docker-compose -f docker-compose.yml -f docker-compose.override.yml up
+
+services:
+  refactor-agent:
+    volumes:
+      # 开发时实时同步代码
+      - .:/app
+    environment:
+      - DEBUG=true
+      - LOG_LEVEL=DEBUG
+      - AUTO_MERGE=false
+    # 开发时直接运行 Python（不使用 cron）
+    command: ["python", "-m", "workflows.langgraph_workflow", "--repo", "/app/tests/sample_repo"]
+    # 或者启动一个简单的 API 供调试
+    # command: ["uvicorn", "workflows.langgraph_workflow:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

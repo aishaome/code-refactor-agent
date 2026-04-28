@@ -1,0 +1,74 @@
+version: '3.8'
+
+services:
+  # 主 Agent 服务：运行多 Agent 重构工作流 + 每日扫描
+  refactor-agent:
+    build: .
+    container_name: code-refactor-agent
+    restart: unless-stopped
+    volumes:
+      # 挂载源码（开发模式）或只读（生产建议）
+      - .:/app
+      # 持久化 Hermes 记忆数据
+      - hermes_memory:/app/memory
+      # 持久化日志
+      - agent_logs:/app/logs
+      # 可选：挂载宿主机 Git 配置（用于 gh CLI 认证）
+      - ${HOME}/.config/gh:/root/.config/gh:ro
+      # 可选：挂载宿主机 SSH（如果使用 SSH 克隆仓库）
+      - ${HOME}/.ssh:/root/.ssh:ro
+    env_file:
+      - .env
+    environment:
+      - HERMES_MEMORY_PATH=/app/memory
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - OPENCLAW_MODE=production
+      - LANGCHAIN_TRACING_V2=false
+    # 使用 entrypoint 脚本设置 cron + 启动
+    entrypoint: ["/app/scripts/entrypoint.sh"]
+    command: ["cron", "-f"]
+    depends_on:
+      - redis
+    networks:
+      - agent-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import workflows.langgraph_workflow; print('OK')"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # Redis：用于 LangGraph checkpointing + 临时状态存储
+  redis:
+    image: redis:7-alpine
+    container_name: refactor-redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    networks:
+      - agent-network
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+
+  # 可选：Hermes Memory Sidecar（如果 Hermes 官方支持 Docker，可替换为官方镜像）
+  # 当前使用我们自定义的 memory/hermes_integration.py 持久化到 volume
+  # 如需完整 Hermes，请参考 https://hermes-agent.nousresearch.com/ 单独部署
+  # hermes:
+  #   image: nousresearch/hermes-agent:latest   # 示例，实际以官方为准
+  #   volumes:
+  #     - hermes_memory:/data
+  #   networks:
+  #     - agent-network
+
+networks:
+  agent-network:
+    driver: bridge
+
+volumes:
+  hermes_memory:
+    driver: local
+  agent_logs:
+    driver: local
+  redis_data:
+    driver: local
